@@ -48,6 +48,10 @@ export default function App() {
   const [addressError, setAddressError] = useState("");
   const [editingOrder, setEditingOrder] = useState(false);
   const [editForm, setEditForm] = useState(null);
+  const [editAddressResults, setEditAddressResults] = useState([]);
+  const [editSelectedAddress, setEditSelectedAddress] = useState(null);
+  const [editAddressError, setEditAddressError] = useState("");
+  const [editSearchingAddress, setEditSearchingAddress] = useState(false);
   const selectedOrder =
   selected?.type === "order"
     ? orders.find((order) => order.id === selected.id)
@@ -67,10 +71,67 @@ export default function App() {
   });
 
   setEditingOrder(true);
+
+  setEditSelectedAddress(null);
+  setEditAddressResults([]);
+  setEditAddressError("");
+}
+
+async function searchEditedAddress() {
+  if (!editForm?.address.trim()) {
+    setEditAddressError("Введите новый адрес.");
+    return;
+  }
+
+  setEditSearchingAddress(true);
+  setEditAddressError("");
+  setEditAddressResults([]);
+  setEditSelectedAddress(null);
+
+  try {
+    const params = new URLSearchParams({
+      format: "jsonv2",
+      addressdetails: "1",
+      limit: "5",
+      countrycodes: "by",
+      q: `${editForm.address}, Беларусь`,
+    });
+
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/search?${params}`
+    );
+
+    if (!response.ok) {
+      throw new Error("Ошибка поиска адреса");
+    }
+
+    const results = await response.json();
+
+    if (results.length === 0) {
+      setEditAddressError("Адрес не найден. Проверьте написание.");
+    } else {
+      setEditAddressResults(results);
+    }
+  } catch (error) {
+    console.error(error);
+    setEditAddressError("Не удалось выполнить поиск адреса.");
+  } finally {
+    setEditSearchingAddress(false);
+  }
 }
 
 function saveEditedOrder() {
   if (!editForm || !selectedOrder) return;
+
+  const addressChanged =
+    editForm.address.trim() !== selectedOrder.address;
+
+  if (addressChanged && !editSelectedAddress) {
+    setEditAddressError(
+      "Найдите и выберите новый адрес перед сохранением."
+    );
+    return;
+  }
 
   setOrders((items) =>
     items.map((order) =>
@@ -84,6 +145,11 @@ function saveEditedOrder() {
             deliveryTime: editForm.deliveryTime,
             priority: editForm.priority,
             status: editForm.status,
+
+            ...(editSelectedAddress && {
+              lat: Number(editSelectedAddress.lat),
+              lng: Number(editSelectedAddress.lon),
+            }),
           }
         : order
     )
@@ -91,6 +157,9 @@ function saveEditedOrder() {
 
   setEditingOrder(false);
   setEditForm(null);
+  setEditSelectedAddress(null);
+  setEditAddressResults([]);
+  setEditAddressError("");
 }
 
 
@@ -373,11 +442,56 @@ setPriority("Обычный");
               />
 
               <label>Адрес доставки</label>
-              <textarea
-                value={editForm.address}
-                readOnly
-              />
-              <small>Изменение адреса с обновлением координат добавим отдельно.</small>
+
+<textarea
+  value={editForm.address}
+  onChange={(e) => {
+    setEditForm({
+      ...editForm,
+      address: e.target.value
+    });
+    setEditSelectedAddress(null);
+    setEditAddressResults([]);
+    setEditAddressError("");
+  }}
+  placeholder="Введите новый адрес"
+/>
+
+<button
+  type="button"
+  onClick={searchEditedAddress}
+  disabled={editSearchingAddress}
+>
+  {editSearchingAddress ? "Ищем адрес..." : "Найти адрес"}
+</button>
+
+{editAddressError && (
+  <small className="order-status">
+    {editAddressError}
+  </small>
+)}
+
+{editAddressResults.map((item, index) => (
+  <button
+    type="button"
+    key={item.place_id}
+    onClick={() => {
+      setEditSelectedAddress(item);
+      setEditForm({
+        ...editForm,
+        address: item.display_name
+      });
+      setEditAddressResults([]);
+      setEditAddressError("");
+    }}
+  >
+    {item.display_name}
+  </button>
+))}
+
+{editSelectedAddress && (
+  <small>Адрес выбран. Координаты будут обновлены при сохранении.</small>
+)}
 
               <label>Комментарий</label>
               <textarea
